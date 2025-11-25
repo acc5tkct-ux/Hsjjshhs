@@ -1,0 +1,128 @@
+name: 🚀 SERVER ngancute
+
+on:
+  workflow_dispatch:
+    inputs:
+      duration:
+        description: 'Thời gian bên nhau (ngancute)'
+        required: false
+        default: '1_Giờ_30_Phút_(90m)'
+        type: choice
+        options:
+          - '30_Phút_(30m)'
+          - '1_Giờ_(60m)'
+          - '1_Giờ_30_Phút_(90m)'
+          - '2_Giờ_(120m)'
+          - '2_Giờ_30_Phút_(150m)'
+          - '3_Giờ_(180m)'
+          - '4_Giờ_(240m)'
+          - '5_Giờ_(300m)'
+          - '6_Giờ_(360m)'
+
+jobs:
+  Ngancute-VPS:
+    runs-on: windows-latest
+    steps:
+      # 1. KHỞI TẠO
+      - name: KHỞI TẠO NGANCUTE
+        shell: powershell
+        run: |
+          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+          chcp 65001 > $null
+          Write-Host "`n💖 SERVER NGANCUTE ĐANG KHỞI ĐỘNG..." -ForegroundColor Magenta
+
+      # 2. TẠO USER NGANCUTE
+      - name: 👤 TẠO TÀI KHOẢN NGANCUTE
+        run: |
+          # Tạo mật khẩu ngẫu nhiên mạnh
+          $pw = -join ((65..90) + (97..122) + (48..57) | Get-Random -Count 12 | % {[char]$_})
+          $securePass = ConvertTo-SecureString $pw -AsPlainText -Force
+          
+          # Tạo user
+          New-LocalUser -Name "ngancute" -Password $securePass -AccountNeverExpires -Description "Server Ngancute"
+          Add-LocalGroupMember -Group "Administrators" -Member "ngancute"
+          Add-LocalGroupMember -Group "Remote Desktop Users" -Member "ngancute"
+          
+          # Lưu mật khẩu để hiển thị sau
+          echo "RDP_PASS=$pw" >> $env:GITHUB_ENV
+          Write-Host "✅ Đã tạo user: ngancute" -ForegroundColor Green
+
+      # 3. CÀI ĐẶT NGROK (TẠO IP KẾT NỐI)
+      - name: 🌐 TẠO ĐỊA CHỈ IP (NGROK)
+        env:
+          NGROK_AUTH_TOKEN: ${{ secrets.NGROK_AUTH_TOKEN }}
+        run: |
+          if (-not $env:NGROK_AUTH_TOKEN) {
+              Write-Error "❌ Chưa nhập NGROK_AUTH_TOKEN vào Secrets!"
+              exit 1
+          }
+          
+          # Tải Ngrok
+          Invoke-WebRequest https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-stable-windows-amd64.zip -OutFile ngrok.zip
+          Expand-Archive ngrok.zip
+          
+          # Xác thực
+          .\ngrok\ngrok.exe config add-authtoken $env:NGROK_AUTH_TOKEN
+          
+          # Chạy Tunnel TCP ở port 3389
+          Start-Process -FilePath ".\ngrok\ngrok.exe" -ArgumentList "tcp 3389"
+          
+          Write-Host "⏳ Đang lấy địa chỉ kết nối..."
+          Start-Sleep -Seconds 5
+          
+          # Lấy thông tin URL từ API local của Ngrok
+          try {
+              $tunnel = Invoke-RestMethod http://localhost:4040/api/tunnels
+              $publicUrl = $tunnel.tunnels[0].public_url
+              $address = $publicUrl -replace "tcp://", ""
+              echo "SERVER_IP=$address" >> $env:GITHUB_ENV
+              Write-Host "✅ Đã tạo IP thành công: $address" -ForegroundColor Green
+          } catch {
+              Write-Error "❌ Không lấy được IP. Kiểm tra lại Token Ngrok."
+              exit 1
+          }
+
+      # 4. KÍCH HOẠT RDP
+      - name: 🔓 MỞ KHÓA RDP
+        run: |
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name "fDenyTSConnections" -Value 0
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name "UserAuthentication" -Value 0
+          Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
+          Write-Host "✅ Đã mở cổng RDP" -ForegroundColor Green
+
+      # 5. HIỂN THỊ THÔNG TIN KẾT NỐI
+      - name: 🎉 THÔNG TIN KẾT NỐI
+        run: |
+          $durationInput = "${{ github.event.inputs.duration }}"
+          if ($durationInput -match '\((\d+)m\)') { $minutes = [int]$matches[1] } else { $minutes = 60 }
+          echo "MINUTES=$minutes" >> $env:GITHUB_ENV
+          
+          Write-Host ""
+          Write-Host "┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓" -ForegroundColor Magenta
+          Write-Host "┃          💖 SERVER NGANCUTE IS READY      ┃" -ForegroundColor Magenta
+          Write-Host "┣━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┫" -ForegroundColor Magenta
+          Write-Host "┃ 🔗 IP Address:  $env:SERVER_IP" -ForegroundColor White
+          Write-Host "┃ 👤 Username:    ngancute" -ForegroundColor White
+          Write-Host "┃ 🔐 Password:    $env:RDP_PASS" -ForegroundColor White
+          Write-Host "┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛" -ForegroundColor Magenta
+          Write-Host ""
+          Write-Host "💡 Hướng dẫn:" -ForegroundColor Yellow
+          Write-Host "   1. Copy 'IP Address' ở trên."
+          Write-Host "   2. Mở Remote Desktop Connection."
+          Write-Host "   3. Paste IP vào và bấm Connect."
+          Write-Host "   4. Nhập User/Pass như trên."
+
+      # 6. TREO MÁY (KEEP ALIVE)
+      - name: ⏳ DUY TRÌ SERVER
+        run: |
+          $seconds = [int]$env:MINUTES * 60
+          Write-Host "⏳ Server ngancute sẽ hoạt động trong $env:MINUTES phút..." -ForegroundColor Cyan
+          
+          $end = (Get-Date).AddSeconds($seconds)
+          while ((Get-Date) -lt $end) {
+              $remaining = New-TimeSpan -Start (Get-Date) -End $end
+              Write-Host "`r💓 Ngancute còn sống: $($remaining.Hours):$($remaining.Minutes):$($remaining.Seconds) " -NoNewline -ForegroundColor Magenta
+              Start-Sleep -Seconds 5
+          }
+          Write-Host "`n👋 Bye bye ngancute!" -ForegroundColor Red
+          
